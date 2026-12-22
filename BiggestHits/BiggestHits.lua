@@ -22,7 +22,7 @@ local function GetPlayerKey()
         if name and realm and name ~= "" and realm ~= "" then
             playerFullName = name .. " - " .. realm
         else
-            playerFullName = "Unknown Character"
+            return "Unknown Character"
         end
     end
     return playerFullName
@@ -216,7 +216,18 @@ local function CreateTrackerUI()
         local rowIndex = 1
         local hasEntries = false
 
-        for charName, records in pairs(BiggestHitsDB) do
+        local charNames = {}
+        for charName in pairs(BiggestHitsDB) do
+            table.insert(charNames, charName)
+        end
+        local current = GetPlayerKey()
+        table.sort(charNames, function(a, b)
+            if (a == current) ~= (b == current) then return a == current end
+            return a < b
+        end)
+
+        for _, charName in ipairs(charNames) do
+            local records = BiggestHitsDB[charName]
             if records and next(records) ~= nil then
                 hasEntries = true
 
@@ -251,6 +262,17 @@ local function CreateTrackerUI()
                             if not grouped[cat] then grouped[cat] = {} end
                             table.insert(grouped[cat], data)
                         end
+                    end
+
+                    -- Biggest first
+                    local function Best(data)
+                        return math.max(data.highestHit or 0, data.highestCrit or 0)
+                    end
+                    for _, list in pairs(grouped) do
+                        table.sort(list, function(a, b)
+                            if Best(a) ~= Best(b) then return Best(a) > Best(b) end
+                            return (a.spellId or 0) < (b.spellId or 0)
+                        end)
                     end
 
                     -- 2. Sub-Category Render
@@ -497,7 +519,9 @@ eventFrame:SetScript("OnEvent", function(self, event, ...)
                 category = "HOT"
             end
 
-            if amount and category then
+            -- Self-inflicted damage (Shadow Word: Death, Hellfire) is not a record
+            local isSelfDamage = destGUID == playerGUID and (category == "DIRECT_DMG" or category == "DOT_DMG")
+            if amount and category and not isSelfDamage then
                 local isCrit = (critical == true or critical == 1)
                 SaveSpellRecord(spellId, spellName, amount, isCrit, category)
             end

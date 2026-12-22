@@ -2,8 +2,8 @@
 ## Title: BiggestHits
 ## Notes: Tracks highest normal hits and critical strikes for every spell across all characters.
 ## Author: Clunker
-## Version: 1.0.0
-## SavedVariables: BiggestHitsDB
+## Version: 1.0.1
+## SavedVariables: BiggestHitsDB, BiggestHitsUIState
 
 BiggestHits.xml
 BiggestHits.lua
