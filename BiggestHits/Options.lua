@@ -163,15 +163,19 @@ local function trackingPage(p)
     heading(p, 0, "Track these categories")
     flow(-20, 24, {
         { "Direct Damage", "directDmg" }, { "DoT Damage", "dotDmg" },
-        { "Direct Healing", "heal" }, { "HoT Healing", "hot" },
+        { "Pet & Totem Damage", "petDmg" }, { "Direct Healing", "heal" },
+        { "HoT Healing", "hot" },
     }, function(x, y, item) toggle(p, x, y, item[1], item[2]) end)
-    toggle(p, 0, -76, "Group spell ranks by name", "mergeRanks")
+    toggle(p, 0, -96, "Group spell ranks by name", "mergeRanks")
+    toggle(p, 225, -96, "Effective healing only (no overheal)", "effectiveHeal")
+    picker(p, 0, -128, "Where to record", "where", function() return ns.WHERE end)
 
-    heading(p, -116, "New record announcements")
-    picker(p, 0, -136, "Announce new records", "announce", function() return ns.ANNOUNCE end)
-    number(p, 225, -136, "Minimum amount to announce", "announceMin")
-    hint(p, -186, "Self-inflicted damage such as Shadow Word: Death or Hellfire is ignored. "
-        .. "Grouping spell ranks merges all ranks of the same spell into one row in the display without deleting saved data.")
+    heading(p, -176, "New record alerts")
+    picker(p, 0, -196, "Chat announcement", "announce", function() return ns.ANNOUNCE end)
+    number(p, 225, -196, "Minimum amount to alert", "announceMin")
+    toggle(p, 0, -242, "Show on-screen banner", "toast")
+    toggle(p, 225, -242, "Play sound on new record", "toastSound")
+    hint(p, -270, "Self-inflicted damage is ignored. Effective healing estimates overhealing from missing health before the heal.")
 end
 
 local function lookPage(p)
@@ -216,7 +220,7 @@ local function selectTab(index)
 end
 
 local function create()
-    win = ns.Window("BiggestHitsOptions", "BiggestHits options", 480, 350)
+    win = ns.Window("BiggestHitsOptions", "BiggestHits options", 480, 404)
     local x = 20
     for i, def in ipairs(TABS) do
         tabs[i] = ns.TextButton(win, def[1], def[2], function() selectTab(i) end)

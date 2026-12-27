@@ -33,7 +33,11 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+frame:RegisterEvent("UNIT_PET")
 frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+pcall(frame.RegisterEvent, frame, "ENCOUNTER_START")
+pcall(frame.RegisterEvent, frame, "ENCOUNTER_END")
 frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... ~= ADDON then return end
@@ -43,6 +47,12 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.CreateMinimapButton()
     elseif event == "PLAYER_ENTERING_WORLD" then
         ns.RefreshPlayer()
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "UNIT_PET" then
+        ns.ReadUnits()
+    elseif event == "ENCOUNTER_START" then
+        ns.SetBoss(true)
+    elseif event == "ENCOUNTER_END" then
+        ns.SetBoss(false)
     elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
         ns.OnCombatLog()
     end

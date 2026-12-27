@@ -1,10 +1,13 @@
--- Combat log tracking and record storage.
+-- Combat log tracking, pet/totem ownership, effective healing and record storage.
 local _, ns = ...
 
 local CombatLogGetCurrentEventInfo = CombatLogGetCurrentEventInfo
 local GetSpellTexture = GetSpellTexture or C_Spell and C_Spell.GetSpellTexture
+local MINE, GROUP, PLAYER_CONTROLLED = 0x1, 0x6, 0x100
 
 local playerGUID, playerKey
+local inBoss = false
+local totemCast, totemMine, units = {}, {}, {}
 
 function ns.PlayerKey()
     if not playerKey then
@@ -14,23 +17,88 @@ function ns.PlayerKey()
     return playerKey or "Unknown Character"
 end
 
+function ns.ReadUnits()
+    wipe(units)
+    local function add(unit) local guid = UnitGUID(unit) if guid then units[guid] = unit end end
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do add("raid" .. i) add("raidpet" .. i) end
+    else
+        for i = 1, 4 do add("party" .. i) add("partypet" .. i) end
+    end
+    add("player")
+    add("pet")
+end
+
 function ns.RefreshPlayer()
     playerGUID = UnitGUID("player")
     ns.PlayerKey()
+    wipe(totemCast)
+    wipe(totemMine)
+    ns.ReadUnits()
 end
+
+function ns.SetBoss(on) inBoss = on and true or false end
 
 function ns.Chat(text)
     local where = IsInRaid() and "RAID" or IsInGroup() and "PARTY"
     if where then SendChatMessage(text, where) else ns.Say(text) end
 end
 
-local function announce(spellName, amount, isCrit, target)
+---------------------------------------------------------------- helpers
+
+local function isMine(guid, name, flags)
+    if type(flags) ~= "number" or not guid or guid:sub(1, 7) == "Player-" then return false end
+    if bit.band(flags, MINE) > 0 then return true end
+    if bit.band(flags, GROUP) > 0 or bit.band(flags, PLAYER_CONTROLLED) == 0 or not name or not name:find("Totem", 1, true) then return false end
+    if totemMine[guid] == nil then
+        local cast = totemCast[(name:gsub(" [IVX]+$", ""))]
+        totemMine[guid] = cast ~= nil and cast.guid == playerGUID and GetTime() - cast.t < 60
+    end
+    return totemMine[guid]
+end
+
+local function isBossUnit(guid)
+    if inBoss then return true end
+    for _, u in ipairs({ "target", "focus" }) do
+        if UnitGUID(u) == guid and (UnitLevel(u) == -1 or UnitClassification(u) == "worldboss") then return true end
+    end
+    return false
+end
+
+local function allowedWhere(dstGUID, isHeal)
+    local w = ns.set.where
+    if w == "all" then return true end
+    local inside, kind = IsInInstance()
+    if w == "instance" then return inside and (kind == "raid" or kind == "party") end
+    if w == "raid" then return inside and kind == "raid" end
+    if w == "boss" then return isHeal and inBoss or isBossUnit(dstGUID) end
+    return true
+end
+
+-- The server always reports 0 overhealing, so estimate it from missing health before the heal.
+local function effectiveAmount(guid, amount, saidOver)
+    if not ns.set.effectiveHeal then return amount end
+    if type(saidOver) == "number" and saidOver > 0 then return math.max(0, amount - saidOver) end
+    local unit = units[guid]
+    if not unit or UnitGUID(unit) ~= guid then unit = UnitGUID("target") == guid and "target" or nil end
+    local max = unit and UnitHealthMax(unit) or 0
+    if max <= 0 then return amount end
+    return math.min(amount, math.max(0, max - (UnitHealth(unit) or 0)))
+end
+
+local function announce(spellName, amount, isCrit, target, icon, pet)
+    local label = pet and (spellName .. " (" .. pet .. ")") or spellName
+    if ns.set.toast and amount >= ns.set.announceMin then
+        ns.ShowToast(icon, label, amount, isCrit, target)
+    end
     local mode = ns.set.announce
     if mode == "off" or amount < ns.set.announceMin then return end
-    local text = string.format("New record: %s %s for %d%s", spellName, isCrit and "crit" or "hit", amount,
+    local text = string.format("New record: %s %s for %d%s", label, isCrit and "crit" or "hit", amount,
         target and target ~= "" and (" on " .. target) or "")
     if mode == "group" then ns.Chat(text) else ns.Say(text) end
 end
+
+---------------------------------------------------------------- storage
 
 function ns.ClearRecords(allCharacters)
     if allCharacters then
@@ -54,7 +122,7 @@ function ns.DeleteRecord(charName, recKey)
     ns.Redraw()
 end
 
-local function saveRecord(spellId, spellName, amount, isCrit, category, target)
+local function saveRecord(spellId, spellName, amount, isCrit, category, target, pet)
     if not amount or amount <= 0 then return end
     local cat = ns.CAT_BY_KEY[category]
     if not cat or not ns.set[cat.setting] then return end
@@ -69,17 +137,17 @@ local function saveRecord(spellId, spellName, amount, isCrit, category, target)
     spellId = spellId or 6603
     spellName = spellName or "Melee"
     target = target and target:gsub("%-$", "") or nil
-    local key = spellId .. "_" .. category
+    local key = spellId .. "_" .. category .. (pet and ("_" .. pet) or "")
     local rec = records[key]
+    local icon = GetSpellTexture(spellId) or ns.ICONS.melee
     if not rec then
         rec = {
-            spellId = spellId, name = spellName, category = category,
-            highestHit = 0, highestCrit = 0,
-            icon = GetSpellTexture(spellId) or ns.ICONS.melee,
+            spellId = spellId, name = spellName, category = category, pet = pet,
+            highestHit = 0, highestCrit = 0, icon = icon,
         }
         records[key] = rec
     end
-    rec.category, rec.name = category, spellName
+    rec.category, rec.name, rec.pet = category, spellName, pet
 
     local now = time()
     local zone = GetRealZoneText and GetRealZoneText() or ""
@@ -97,34 +165,43 @@ local function saveRecord(spellId, spellName, amount, isCrit, category, target)
     end
 
     if updated then
-        announce(spellName, amount, cat.showCrit and isCrit, target)
+        announce(spellName, amount, cat.showCrit and isCrit, target, rec.icon or icon, pet)
         ns.Redraw()
     end
 end
 
 local function onCombatLog()
     if not playerGUID then return end
-    local _, subEvent, _, srcGUID, _, _, _, dstGUID, dstName, _, _, arg12, arg13, _, arg15, _, _, arg18, _, _, arg21 = CombatLogGetCurrentEventInfo()
-    if srcGUID ~= playerGUID then return end
+    local _, subEvent, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, _, _, arg12, arg13, _, arg15, arg16, _, arg18, _, _, arg21 = CombatLogGetCurrentEventInfo()
 
-    local spellId, spellName, amount, critical, category
+    if subEvent == "SPELL_CAST_SUCCESS" and arg13 and arg13:find("Totem", 1, true) then
+        totemCast[arg13] = { guid = srcGUID, t = GetTime() }
+        return
+    end
+
+    local fromMe = srcGUID == playerGUID
+    local pet = not fromMe and isMine(srcGUID, srcName, srcFlags) and (srcName and srcName:gsub("%-$", "") or "Pet") or nil
+    if not fromMe and not pet then return end
+
+    local spellId, spellName, amount, critical, category, isHeal
     if subEvent == "SWING_DAMAGE" then
-        spellId, spellName, amount, critical, category = 6603, "Melee", arg12, arg18, "DIRECT_DMG"
+        spellId, spellName, amount, critical, category = 6603, "Melee", arg12, arg18, pet and "PET_DMG" or "DIRECT_DMG"
     elseif subEvent == "SPELL_DAMAGE" or subEvent == "RANGE_DAMAGE" then
-        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg21, "DIRECT_DMG"
+        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg21, pet and "PET_DMG" or "DIRECT_DMG"
     elseif subEvent == "SPELL_PERIODIC_DAMAGE" then
-        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg21, "DOT_DMG"
-    elseif subEvent == "SPELL_HEAL" then
-        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg18, "HEAL"
-    elseif subEvent == "SPELL_PERIODIC_HEAL" then
-        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg18, "HOT"
+        spellId, spellName, amount, critical, category = arg12, arg13, arg15, arg21, pet and "PET_DMG" or "DOT_DMG"
+    elseif subEvent == "SPELL_HEAL" and fromMe then
+        spellId, spellName, amount, critical, category, isHeal = arg12, arg13, effectiveAmount(dstGUID, arg15 or 0, arg16), arg18, "HEAL", true
+    elseif subEvent == "SPELL_PERIODIC_HEAL" and fromMe then
+        spellId, spellName, amount, critical, category, isHeal = arg12, arg13, effectiveAmount(dstGUID, arg15 or 0, arg16), arg18, "HOT", true
     else
         return
     end
 
     -- Self-inflicted damage (Shadow Word: Death, Hellfire) is not a record.
-    if dstGUID == playerGUID and (category == "DIRECT_DMG" or category == "DOT_DMG") then return end
-    saveRecord(spellId, spellName, amount, critical == true or critical == 1, category, dstName)
+    if not isHeal and dstGUID == playerGUID then return end
+    if not allowedWhere(dstGUID, isHeal) then return end
+    saveRecord(spellId, spellName, amount, critical == true or critical == 1, category, dstName, pet)
 end
 
 ns.OnCombatLog = onCombatLog

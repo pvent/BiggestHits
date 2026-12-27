@@ -5,9 +5,12 @@ It looks and works like [CrusaderRaidTools](https://github.com/pvent/CrusaderRai
 
 ## What it does
 
-- **Four categories per character:** Direct Damage, DoT Damage, Direct Healing and HoT Healing, sorted biggest first.
+- **Five categories per character:** Direct Damage, DoT Damage, Pet & Totem Damage, Direct Healing and HoT Healing, sorted biggest first.
+- **Search bar:** filter spells or pets by name directly in the window.
+- **Where to record:** track anywhere, only in raids and dungeons, only inside raids, or bosses only.
+- **Effective healing:** optionally ignore overhealing (estimated from missing health before the heal).
 - **Record details:** stores the target, zone and date for each new hit or crit record. Hover a spell to see them.
-- **Announcements:** optionally announces new personal records to your own chat or to your group, with a minimum threshold.
+- **Alerts:** optional on-screen toast banner, sound, and chat announcements (off / self / group) with a minimum threshold.
 - **Rank grouping:** optionally merges multiple ranks of the same spell into one row in the window without deleting saved data.
 - **Share or prune:** Shift-click any record to post it to the group; Shift-right-click to remove a single record.
 - **Look:** font (including LibSharedMedia fonts when available), sizes, scale, backgrounds and text outline.

@@ -5,8 +5,9 @@ ns.DEFAULTS = {
     locked = false, minimap = true, minimapAngle = 150, onlyCurrent = false,
     width = 420, height = 480, scale = 1, rowHeight = 22, iconSize = 18,
     font = "Friz Quadrata", fontSize = 12, outline = false, bgAlpha = 0.85, rowAlpha = 0.45,
-    directDmg = true, dotDmg = true, heal = true, hot = true, mergeRanks = false,
-    announce = "self", announceMin = 0,
+    directDmg = true, dotDmg = true, heal = true, hot = true, petDmg = true,
+    mergeRanks = false, effectiveHeal = false, where = "all",
+    announce = "self", announceMin = 0, toast = true, toastSound = false,
 }
 
 ns.RANGES = {
@@ -16,10 +17,11 @@ ns.RANGES = {
 }
 
 ns.CATEGORIES = {
-    { key = "DIRECT_DMG", setting = "directDmg", name = "Direct Damage", color = "f26666", showCrit = true },
-    { key = "DOT_DMG",    setting = "dotDmg",    name = "DoT Damage",    color = "ffaa55", showCrit = false },
-    { key = "HEAL",       setting = "heal",      name = "Direct Healing", color = "66d973", showCrit = true },
-    { key = "HOT",        setting = "hot",       name = "HoT Healing",    color = "4fc3f7", showCrit = false },
+    { key = "DIRECT_DMG", setting = "directDmg", name = "Direct Damage",       color = "f26666", showCrit = true },
+    { key = "DOT_DMG",    setting = "dotDmg",    name = "DoT Damage",          color = "ffaa55", showCrit = false },
+    { key = "PET_DMG",    setting = "petDmg",    name = "Pet & Totem Damage",  color = "9ccc9c", showCrit = true },
+    { key = "HEAL",       setting = "heal",      name = "Direct Healing",      color = "66d973", showCrit = true },
+    { key = "HOT",        setting = "hot",       name = "HoT Healing",         color = "4fc3f7", showCrit = false },
 }
 
 ns.CAT_BY_KEY = {}
@@ -34,6 +36,11 @@ ns.FONTS = {
 
 ns.ANNOUNCE = {
     { "off", "Off" }, { "self", "Only to me" }, { "group", "To the group" },
+}
+
+ns.WHERE = {
+    { "all", "Anywhere" }, { "instance", "Raids and dungeons" },
+    { "raid", "Inside raids" }, { "boss", "Bosses only" },
 }
 
 ns.COLORS = {
@@ -57,6 +64,8 @@ ns.TEST = {
             hitTarget = "Lair Brute", critTarget = "Lair Brute", icon = ns.ICONS.melee },
         ["25368_DOT_DMG"] = { spellId = 25368, name = "Shadow Word: Pain", category = "DOT_DMG", highestHit = 645,
             hitTarget = "Hydross the Unstable", hitZone = "Serpentshrine Cavern", icon = ICONS .. "Spell_Shadow_ShadowWordPain" },
+        ["6603_PET_DMG"] = { spellId = 6603, name = "Melee", pet = "Shadowfiend", category = "PET_DMG", highestHit = 410, highestCrit = 835,
+            critTarget = "Hydross the Unstable", icon = ns.ICONS.melee },
         ["25213_HEAL"] = { spellId = 25213, name = "Greater Heal", category = "HEAL", highestHit = 4810, highestCrit = 7235,
             critTarget = "Bulwark", critZone = "Tempest Keep", icon = ICONS .. "Spell_Holy_GreaterHeal" },
         ["25222_HOT"] = { spellId = 25222, name = "Renew", category = "HOT", highestHit = 980,

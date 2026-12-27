@@ -1,16 +1,66 @@
--- Main records window: flat dark style matching CrusaderRaidTools.
+-- Main records window and new-record toast banner, matching CrusaderRaidTools.
 local _, ns = ...
 
 local GetSpellTexture = GetSpellTexture or C_Spell and C_Spell.GetSpellTexture
-local HEADER = 26
+local HEADER, SEARCH_H = 26, 26
 
-local win
+local win, toast
 local rows = {}
 local entries = {}
 local offset = 0
 local dirty = true
+local query = ""
 
 function ns.Redraw() dirty = true end
+
+---------------------------------------------------------------- toast banner
+
+local toastAt = 0
+
+function ns.ShowToast(icon, spellName, amount, isCrit, target)
+    if not toast then
+        toast = CreateFrame("Frame", "BiggestHitsToast", UIParent)
+        toast:SetFrameStrata("DIALOG")
+        toast:SetSize(280, 44)
+        toast:SetPoint("TOP", UIParent, "TOP", 0, -110)
+        ns.Fill(toast, "BACKGROUND", 0.06, 0.07, 0.09, 0.92):SetAllPoints()
+        local accent = ns.Fill(toast, "ARTWORK", 0.31, 0.76, 0.97, 1)
+        accent:SetPoint("TOPLEFT")
+        accent:SetPoint("TOPRIGHT")
+        accent:SetHeight(2)
+        toast.icon = toast:CreateTexture(nil, "ARTWORK")
+        toast.icon:SetSize(30, 30)
+        toast.icon:SetPoint("LEFT", 8, -1)
+        toast.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        toast.head = ns.Text(toast, 11, "LEFT")
+        toast.head:SetPoint("TOPLEFT", toast.icon, "TOPRIGHT", 8, -1)
+        toast.head:SetPoint("RIGHT", -8, 0)
+        toast.head:SetTextColor(0.31, 0.76, 0.97)
+        toast.body = ns.Text(toast, 12, "LEFT")
+        toast.body:SetPoint("BOTTOMLEFT", toast.icon, "BOTTOMRIGHT", 8, 1)
+        toast.body:SetPoint("RIGHT", -8, 0)
+        toast:SetScript("OnUpdate", function(self)
+            local age = GetTime() - toastAt
+            if age >= 3.2 then
+                self:Hide()
+            elseif age > 2.2 then
+                self:SetAlpha(1 - (age - 2.2))
+            else
+                self:SetAlpha(1)
+            end
+        end)
+    end
+    toastAt = GetTime()
+    toast.icon:SetTexture(icon or ns.ICONS.unknown)
+    toast.head:SetText(isCrit and "New Crit Record!" or "New Hit Record!")
+    local color = isCrit and ns.COLORS.crit or ns.COLORS.hit
+    local val = isCrit and ("*" .. amount .. "*") or tostring(amount)
+    toast.body:SetText(string.format("%s  |cff%s%s|r%s", spellName, color, val,
+        target and target ~= "" and ("  |cff" .. ns.COLORS.muted .. target .. "|r") or ""))
+    toast:SetAlpha(1)
+    toast:Show()
+    if ns.set.toastSound and PlaySound then pcall(PlaySound, 888) end
+end
 
 ---------------------------------------------------------------- building the flat list
 
@@ -20,13 +70,14 @@ local function mergeByName(list)
     local byName, out = {}, {}
     for _, item in ipairs(list) do
         local rec = item.rec
-        local name = rec.name or "Unknown Spell"
+        local name = (rec.name or "Unknown Spell") .. (rec.pet and (" (" .. rec.pet .. ")") or "")
         local merged = byName[name]
         if not merged then
             merged = {
                 recKey = item.recKey,
                 rec = {
-                    spellId = rec.spellId, name = name, category = rec.category, icon = rec.icon,
+                    spellId = rec.spellId, name = rec.name or "Unknown Spell", pet = rec.pet,
+                    category = rec.category, icon = rec.icon,
                     highestHit = rec.highestHit or 0, highestCrit = rec.highestCrit or 0,
                     hitTarget = rec.hitTarget, hitZone = rec.hitZone, hitAt = rec.hitAt,
                     critTarget = rec.critTarget, critZone = rec.critZone, critAt = rec.critAt,
@@ -47,6 +98,13 @@ local function mergeByName(list)
     return out
 end
 
+local function matchesQuery(rec)
+    if query == "" then return true end
+    local name = (rec.name or ""):lower()
+    local pet = (rec.pet or ""):lower()
+    return name:find(query, 1, true) ~= nil or pet:find(query, 1, true) ~= nil
+end
+
 local function buildEntries()
     wipe(entries)
     local source = ns.testMode and ns.TEST or BiggestHitsDB
@@ -65,32 +123,36 @@ local function buildEntries()
     end)
 
     for _, charName in ipairs(chars) do
-        local collapsed = ns.state.collapsedChars[charName]
-        entries[#entries + 1] = { kind = "char", char = charName, collapsed = collapsed }
-        if not collapsed then
-            local grouped = {}
-            for recKey, rec in pairs(source[charName]) do
-                if type(rec) == "table" then
-                    local cat = rec.category or "DIRECT_DMG"
-                    grouped[cat] = grouped[cat] or {}
-                    grouped[cat][#grouped[cat] + 1] = { recKey = recKey, rec = rec }
-                end
+        local grouped = {}
+        local totalMatches = 0
+        for recKey, rec in pairs(source[charName]) do
+            if type(rec) == "table" and matchesQuery(rec) then
+                local cat = rec.category or "DIRECT_DMG"
+                grouped[cat] = grouped[cat] or {}
+                grouped[cat][#grouped[cat] + 1] = { recKey = recKey, rec = rec }
+                totalMatches = totalMatches + 1
             end
-            for _, cat in ipairs(ns.CATEGORIES) do
-                local list = grouped[cat.key]
-                if list and #list > 0 then
-                    if ns.set.mergeRanks then list = mergeByName(list) end
-                    table.sort(list, function(a, b)
-                        local ba, bb = bestOf(a.rec), bestOf(b.rec)
-                        if ba ~= bb then return ba > bb end
-                        return (a.rec.spellId or 0) < (b.rec.spellId or 0)
-                    end)
-                    local catKey = charName .. "_" .. cat.key
-                    local catCollapsed = ns.state.collapsedCats[catKey]
-                    entries[#entries + 1] = { kind = "cat", cat = cat, catKey = catKey, count = #list, collapsed = catCollapsed }
-                    if not catCollapsed then
-                        for _, item in ipairs(list) do
-                            entries[#entries + 1] = { kind = "spell", char = charName, cat = cat, recKey = item.recKey, rec = item.rec }
+        end
+        if totalMatches > 0 then
+            local collapsed = query == "" and ns.state.collapsedChars[charName] or false
+            entries[#entries + 1] = { kind = "char", char = charName, collapsed = collapsed }
+            if not collapsed then
+                for _, cat in ipairs(ns.CATEGORIES) do
+                    local list = grouped[cat.key]
+                    if list and #list > 0 then
+                        if ns.set.mergeRanks then list = mergeByName(list) end
+                        table.sort(list, function(a, b)
+                            local ba, bb = bestOf(a.rec), bestOf(b.rec)
+                            if ba ~= bb then return ba > bb end
+                            return (a.rec.spellId or 0) < (b.rec.spellId or 0)
+                        end)
+                        local catKey = charName .. "_" .. cat.key
+                        local catCollapsed = query == "" and ns.state.collapsedCats[catKey] or false
+                        entries[#entries + 1] = { kind = "cat", cat = cat, catKey = catKey, count = #list, collapsed = catCollapsed }
+                        if not catCollapsed then
+                            for _, item in ipairs(list) do
+                                entries[#entries + 1] = { kind = "spell", char = charName, cat = cat, recKey = item.recKey, rec = item.rec }
+                            end
                         end
                     end
                 end
@@ -101,15 +163,20 @@ end
 
 ---------------------------------------------------------------- tooltips and clicks
 
+local function displayName(rec)
+    local name = rec.name or "Unknown Spell"
+    return rec.pet and (name .. " (" .. rec.pet .. ")") or name
+end
+
 local function formatRecord(e)
     local rec = e.rec
     if e.cat.showCrit then
         local parts = {}
         if (rec.highestHit or 0) > 0 then parts[#parts + 1] = "Hit " .. rec.highestHit end
         if (rec.highestCrit or 0) > 0 then parts[#parts + 1] = "Crit *" .. rec.highestCrit .. "*" end
-        return string.format("%s (%s): %s", rec.name or "Spell", e.char, table.concat(parts, ", "))
+        return string.format("%s (%s): %s", displayName(rec), e.char, table.concat(parts, ", "))
     end
-    return string.format("%s (%s): %d", rec.name or "Spell", e.char, rec.highestHit or 0)
+    return string.format("%s (%s): %d", displayName(rec), e.char, rec.highestHit or 0)
 end
 
 local function onEnter(row)
@@ -117,9 +184,10 @@ local function onEnter(row)
     if not e or e.kind ~= "spell" then return end
     local rec = e.rec
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(rec.name or "Unknown Spell")
+    GameTooltip:AddLine(displayName(rec))
     local function add(label, value) GameTooltip:AddDoubleLine(label, tostring(value), 0.7, 0.76, 0.82, 1, 1, 1) end
     add("Category", e.cat.name)
+    if rec.pet then add("Done by", rec.pet) end
     if (rec.highestHit or 0) > 0 then
         add("Highest hit", rec.highestHit .. (rec.hitTarget and (" on " .. rec.hitTarget) or ""))
         if rec.hitZone and rec.hitZone ~= "" then add("Hit zone", rec.hitZone) end
@@ -159,7 +227,7 @@ end
 
 local function visibleRows()
     local step = ns.set.rowHeight + 1
-    return math.max(1, math.floor((win:GetHeight() - HEADER - 8) / step))
+    return math.max(1, math.floor((win:GetHeight() - HEADER - SEARCH_H - 8) / step))
 end
 
 local function newRow()
@@ -179,7 +247,7 @@ end
 
 local function styleRow(row, i)
     local s = ns.set
-    local y = HEADER + 4 + (i - 1) * (s.rowHeight + 1)
+    local y = HEADER + SEARCH_H + 4 + (i - 1) * (s.rowHeight + 1)
     row:ClearAllPoints()
     row:SetPoint("TOPLEFT", 6, -y)
     row:SetPoint("TOPRIGHT", -6, -y)
@@ -218,7 +286,7 @@ local function drawRow(row, e)
         row.icon:Show()
         row.left:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
         row.left:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
-        row.left:SetText(rec.name or "Unknown Spell")
+        row.left:SetText(displayName(rec))
         local hit = (rec.highestHit and rec.highestHit > 0) and tostring(rec.highestHit) or "-"
         if e.cat.showCrit then
             local crit = (rec.highestCrit and rec.highestCrit > 0) and ("*" .. rec.highestCrit .. "*") or "-"
@@ -242,6 +310,7 @@ local function draw()
         title = string.format("%s  |cff%s%d-%d / %d|r", title, ns.COLORS.gray, offset + 1, math.min(#entries, offset + n), #entries)
     end
     win.title:SetText(title)
+    win.empty:SetText(query ~= "" and ("No spells match \"" .. query .. "\".") or "No damage or healing records saved yet.")
     win.empty:SetShown(#entries == 0)
 
     for i = 1, math.max(n, #rows) do
@@ -341,10 +410,33 @@ function ns.CreateWindow()
     win.title:SetPoint("LEFT", 10, 0)
     win.title:SetPoint("RIGHT", opts, "LEFT", -6, 0)
 
+    -- Search bar
+    local clearBtn = ns.TextButton(win, "Clear", 42, function()
+        win.search:SetText("")
+        win.search:ClearFocus()
+    end)
+    clearBtn:SetPoint("TOPRIGHT", -6, -(HEADER + 3))
+    local search = ns.EditBox(win, 200, 20)
+    search:SetPoint("TOPLEFT", 6, -(HEADER + 3))
+    search:SetPoint("RIGHT", clearBtn, "LEFT", -4, 0)
+    local placeholder = ns.Text(search, 11)
+    placeholder:SetPoint("LEFT", 6, 0)
+    placeholder:SetTextColor(0.45, 0.5, 0.56)
+    placeholder:SetText("Filter spells...")
+    search:SetScript("OnTextChanged", function(self)
+        local text = self:GetText() or ""
+        placeholder:SetShown(text == "")
+        query = text:lower():match("^%s*(.-)%s*$")
+        offset = 0
+        dirty = true
+    end)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    win.search = search
+
     win.empty = ns.Text(win, 12, "CENTER")
-    win.empty:SetPoint("CENTER", 0, -10)
+    win.empty:SetPoint("CENTER", 0, -18)
     win.empty:SetTextColor(0.6, 0.66, 0.72)
-    win.empty:SetText("No damage or healing records saved yet.")
 
     win.grip = createGrip()
     ns.MakeMovable(win, bar, "main", function() return ns.set.locked end)
