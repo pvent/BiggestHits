@@ -86,14 +86,15 @@ local function effectiveAmount(guid, amount, saidOver)
     return math.min(amount, math.max(0, max - (UnitHealth(unit) or 0)))
 end
 
-local function announce(spellName, amount, isCrit, target, icon, pet)
+local function announce(spellName, amount, isCrit, target, icon, pet, gain)
     local label = pet and (spellName .. " (" .. pet .. ")") or spellName
     if ns.set.toast and amount >= ns.set.announceMin then
-        ns.ShowToast(icon, label, amount, isCrit, target)
+        ns.ShowToast(icon, label, amount, isCrit, target, gain)
     end
     local mode = ns.set.announce
     if mode == "off" or amount < ns.set.announceMin then return end
-    local text = string.format("New record: %s %s for %d%s", label, isCrit and "crit" or "hit", amount,
+    local text = string.format("New record: %s %s for %d%s%s", label, isCrit and "crit" or "hit", amount,
+        gain and string.format(" (+%d)", gain) or "",
         target and target ~= "" and (" on " .. target) or "")
     if mode == "group" then ns.Chat(text) else ns.Say(text) end
 end
@@ -122,7 +123,7 @@ function ns.DeleteRecord(charName, recKey)
     ns.Redraw()
 end
 
-local function saveRecord(spellId, spellName, amount, isCrit, category, target, pet)
+local function saveRecord(spellId, spellName, amount, isCrit, category, target, pet, low)
     if not amount or amount <= 0 then return end
     local cat = ns.CAT_BY_KEY[category]
     if not cat or not ns.set[cat.setting] then return end
@@ -137,7 +138,7 @@ local function saveRecord(spellId, spellName, amount, isCrit, category, target, 
     spellId = spellId or 6603
     spellName = spellName or "Melee"
     target = target and target:gsub("%-$", "") or nil
-    local key = spellId .. "_" .. category .. (pet and ("_" .. pet) or "")
+    local key = (low and "low_" or "") .. spellId .. "_" .. category .. (pet and ("_" .. pet) or "")
     local rec = records[key]
     local icon = GetSpellTexture(spellId) or ns.ICONS.melee
     if not rec then
@@ -147,27 +148,26 @@ local function saveRecord(spellId, spellName, amount, isCrit, category, target, 
         }
         records[key] = rec
     end
-    rec.category, rec.name, rec.pet = category, spellName, pet
+    rec.category, rec.name, rec.pet, rec.low = category, spellName, pet, low or nil
 
     local now = time()
     local zone = GetRealZoneText and GetRealZoneText() or ""
-    local updated = false
-    if not cat.showCrit or not isCrit then
-        if amount > (rec.highestHit or 0) then
-            rec.highestHit, rec.hitTarget, rec.hitZone, rec.hitAt = amount, target, zone, now
-            updated = true
-        end
-    else
-        if amount > (rec.highestCrit or 0) then
+    local crit = cat.showCrit and isCrit or false
+    local before = crit and rec.highestCrit or not crit and rec.highestHit or 0
+    if not ns.AddTop(rec, crit, amount, target, zone, now) then return end
+    if amount > before then
+        if crit then
             rec.highestCrit, rec.critTarget, rec.critZone, rec.critAt = amount, target, zone, now
-            updated = true
+        else
+            rec.highestHit, rec.hitTarget, rec.hitZone, rec.hitAt = amount, target, zone, now
+        end
+        -- Beating up low-level targets is kept, but not worth an alert.
+        if not low then
+            announce(ns.WithRank(ns.BaseName(spellName), ns.SpellRank(rec)), amount, crit, target, rec.icon or icon, pet,
+                before > 0 and amount - before or nil)
         end
     end
-
-    if updated then
-        announce(spellName, amount, cat.showCrit and isCrit, target, rec.icon or icon, pet)
-        ns.Redraw()
-    end
+    ns.Redraw()
 end
 
 local function onCombatLog()
@@ -201,7 +201,7 @@ local function onCombatLog()
     -- Self-inflicted damage (Shadow Word: Death, Hellfire) is not a record.
     if not isHeal and dstGUID == playerGUID then return end
     if not allowedWhere(dstGUID, isHeal) then return end
-    saveRecord(spellId, spellName, amount, critical == true or critical == 1, category, dstName, pet)
+    saveRecord(spellId, spellName, amount, critical == true or critical == 1, category, dstName, pet, not isHeal and ns.IsLowLevel(dstGUID))
 end
 
 ns.OnCombatLog = onCombatLog

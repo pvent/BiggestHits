@@ -166,16 +166,19 @@ local function trackingPage(p)
         { "Pet & Totem Damage", "petDmg" }, { "Direct Healing", "heal" },
         { "HoT Healing", "hot" },
     }, function(x, y, item) toggle(p, x, y, item[1], item[2]) end)
-    toggle(p, 0, -96, "Group spell ranks by name", "mergeRanks")
+    toggle(p, 0, -96, "Separate low-level targets", "lowLevel")
     toggle(p, 225, -96, "Effective healing only (no overheal)", "effectiveHeal")
     picker(p, 0, -128, "Where to record", "where", function() return ns.WHERE end)
+    picker(p, 225, -128, "Group class spells by", "classGroup", function() return ns.CLASS_GROUP end)
+    slider(p, 0, -172, "Low level: levels below you", "lowGap", 1)
 
-    heading(p, -176, "New record alerts")
-    picker(p, 0, -196, "Chat announcement", "announce", function() return ns.ANNOUNCE end)
-    number(p, 225, -196, "Minimum amount to alert", "announceMin")
-    toggle(p, 0, -242, "Show on-screen banner", "toast")
-    toggle(p, 225, -242, "Play sound on new record", "toastSound")
-    hint(p, -270, "Self-inflicted damage is ignored. Effective healing estimates overhealing from missing health before the heal.")
+    heading(p, -220, "New record alerts")
+    picker(p, 0, -240, "Chat announcement", "announce", function() return ns.ANNOUNCE end)
+    number(p, 225, -240, "Minimum amount to alert", "announceMin")
+    toggle(p, 0, -286, "Show on-screen banner", "toast")
+    toggle(p, 225, -286, "Play sound on new record", "toastSound")
+    hint(p, -314, "Low-level records give no alert. A target's level is known once it was your target, focus, mouseover or had a "
+        .. "nameplate. Effective healing estimates overhealing from missing health before the heal.")
 end
 
 local function lookPage(p)
@@ -202,7 +205,7 @@ local function behaviourPage(p)
     confirmButton(p, 0, -112, "Clear current character", function() ns.ClearRecords(false) end)
     confirmButton(p, 225, -112, "Clear all characters", function() ns.ClearRecords(true) end)
     hint(p, -150, "Drag the title bar to move the window and its lower right corner to resize it. "
-        .. "Use the mouse wheel to scroll, Shift-click a spell to post it to the group, or Shift-right-click to remove a single record.")
+        .. "Use the mouse wheel to scroll, click a spell to see its ranks, Shift-click to post it to the group, or Shift-right-click to remove a single record.")
 end
 
 ---------------------------------------------------------------- window
@@ -220,7 +223,7 @@ local function selectTab(index)
 end
 
 local function create()
-    win = ns.Window("BiggestHitsOptions", "BiggestHits options", 480, 404)
+    win = ns.Window("BiggestHitsOptions", "BiggestHits options", 480, 446)
     local x = 20
     for i, def in ipairs(TABS) do
         tabs[i] = ns.TextButton(win, def[1], def[2], function() selectTab(i) end)
