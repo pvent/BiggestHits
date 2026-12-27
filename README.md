@@ -1,10 +1,37 @@
-### BiggestHits
-* **Description:** Tracks, records, and logs the highest critical damage and healing numbers achieved by the player on the 2.5.3 client, for every spell and character. Damage you do to yourself is ignored.
-* **How to Use:**
-  1. Load the addon; it runs passively in the background.
-  2. Type `/bh` in chat to view your historical top records, or `/bh clear` to delete them.
-  3. Use minimap button to toggle the summary window.
-* **Known Issues & Gotchas:**
-  * **Combat Log Overhead:** Relies heavily on parsing `COMBAT_LOG_EVENT_UNFILTERED`. In heavy 25-man raid scenarios, unoptimized event processing can create garbage collection pressure and frame stutter.
-  * **Spell ID Ambiguity:** Multi-rank spells or items with proc effects can sometimes register duplicate or mislabeled entries if damage source IDs aren't normalized properly.
-<img width="518" height="592" alt="image" src="https://github.com/user-attachments/assets/37847122-f86b-46bc-938c-65a55ee844db" />
+# BiggestHits
+
+Tracks your highest normal hits and critical strikes for every damage and healing spell across all characters, for the TBC 2.5.3 client.
+It looks and works like [CrusaderRaidTools](https://github.com/pvent/CrusaderRaidTools), and needs no other addon.
+
+## What it does
+
+- **Four categories per character:** Direct Damage, DoT Damage, Direct Healing and HoT Healing, sorted biggest first.
+- **Record details:** stores the target, zone and date for each new hit or crit record. Hover a spell to see them.
+- **Announcements:** optionally announces new personal records to your own chat or to your group, with a minimum threshold.
+- **Rank grouping:** optionally merges multiple ranks of the same spell into one row in the window without deleting saved data.
+- **Share or prune:** Shift-click any record to post it to the group; Shift-right-click to remove a single record.
+- **Look:** font (including LibSharedMedia fonts when available), sizes, scale, backgrounds and text outline.
+- **Safe filtering:** self-inflicted damage (such as Shadow Word: Death or Hellfire) is ignored.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `/bh`, `/biggesthits` | Show or hide the records window |
+| `/bh options` | Options (`config` and `settings` work too) |
+| `/bh lock` | Lock or unlock position and size |
+| `/bh test` | Sample records, to set up the look |
+| `/bh clear`, `/bh clear all` | Clear records for the current character, or all characters |
+| `/bh reset` | Reset settings and window position, and reload |
+| `/bh help` | List the commands |
+
+The minimap button shows or hides the records window; right-click opens the options.
+
+## Saved data
+
+Records are saved per character in `BiggestHitsDB`, and settings/layout in `BiggestHitsUIState`. Existing version 1 records and window dimensions are preserved.
+
+## Install
+
+Copy the `BiggestHits` subfolder to `Interface/AddOns/BiggestHits` in the folder of your client.
+Delete the old folder first when updating from version 1.

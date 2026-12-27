@@ -1,0 +1,85 @@
+-- Saved settings, start-up and slash commands.
+local ADDON, ns = ...
+
+function ns.Say(text)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff4fc3f7BiggestHits|r " .. text)
+end
+
+---------------------------------------------------------------- saved data
+
+local function initDB()
+    if type(BiggestHitsDB) ~= "table" then BiggestHitsDB = {} end
+    if type(BiggestHitsUIState) ~= "table" then BiggestHitsUIState = {} end
+    local state = BiggestHitsUIState
+    for _, field in ipairs({ "collapsedChars", "collapsedCats", "settings", "pos" }) do
+        if type(state[field]) ~= "table" then state[field] = {} end
+    end
+    -- Take over saved dimensions from version 1.
+    if type(state.width) == "number" and state.settings.width == nil then state.settings.width = state.width end
+    if type(state.height) == "number" and state.settings.height == nil then state.settings.height = state.height end
+    state.width, state.height = nil, nil
+
+    for k, v in pairs(ns.DEFAULTS) do
+        if type(state.settings[k]) ~= type(v) then state.settings[k] = v end
+    end
+    for k, range in pairs(ns.RANGES) do
+        state.settings[k] = math.max(range[1], math.min(range[2], state.settings[k]))
+    end
+    ns.state, ns.set = state, state.settings
+end
+
+---------------------------------------------------------------- events
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+frame:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_LOADED" then
+        if ... ~= ADDON then return end
+        frame:UnregisterEvent("ADDON_LOADED")
+        initDB()
+        ns.CreateWindow()
+        ns.CreateMinimapButton()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        ns.RefreshPlayer()
+    elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+        ns.OnCombatLog()
+    end
+end)
+
+---------------------------------------------------------------- commands
+
+local function options() ns.ToggleOptions() end
+local commands = {
+    [""] = function() ns.ToggleWindow() end,
+    show = function() ns.ToggleWindow() end,
+    options = options, config = options, settings = options,
+    lock = function()
+        ns.set.locked = not ns.set.locked
+        ns.RefreshWindow()
+        ns.RefreshOptions()
+        ns.Say(ns.set.locked and "Window locked." or "Window unlocked.")
+    end,
+    test = function()
+        ns.testMode = not ns.testMode
+        if ns.testMode and not BiggestHitsFrame:IsShown() then ns.ToggleWindow() end
+        ns.RefreshWindow()
+        ns.Say(ns.testMode and "Test mode on: showing sample records." or "Test mode off.")
+    end,
+    clear = function(arg)
+        if arg == "all" then ns.ClearRecords(true) else ns.ClearRecords(false) end
+    end,
+    reset = function()
+        ns.state.settings, ns.state.pos = nil, nil
+        ReloadUI()
+    end,
+    help = function() ns.Say("/bh - show or hide | options | lock | test | clear [all] | reset") end,
+}
+
+SLASH_BIGGESTHITS1 = "/bh"
+SLASH_BIGGESTHITS2 = "/biggesthits"
+SlashCmdList["BIGGESTHITS"] = function(msg)
+    local cmd, arg = (msg or ""):lower():match("^%s*(%S*)%s*(.-)%s*$");
+    (commands[cmd] or commands.help)(arg)
+end
